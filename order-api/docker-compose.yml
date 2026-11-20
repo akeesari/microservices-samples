@@ -1,0 +1,42 @@
+# Lab: the Order API with its own PostgreSQL database (chapter 12).
+# Optional: copy .env.example to .env and set your own POSTGRES_PASSWORD.
+# This file is for the lab only; the compose file for the whole store
+# arrives in chapter 13.
+# Since chapter 14 the Order API gets names and prices from the Product API,
+# so the lab also runs the Product API, with its in-memory product list.
+services:
+  order-api:
+    build: .
+    image: sample/order-api
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://orders:${POSTGRES_PASSWORD:-replaceme}@order-db:5432/orderdb
+      PRODUCT_API_URL: http://product-api:8080
+    depends_on:
+      order-db:
+        condition: service_healthy
+      product-api:
+        condition: service_started
+
+  product-api:
+    build: ../product-api
+    image: sample/product-api
+
+  order-db:
+    build: ../postgresql
+    image: sample/postgresql
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replaceme}
+    volumes:
+      - order-db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1: during first-start initialization the server only listens
+      # on a local socket, so a TCP check passes only once the scripts have run.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "orders", "-d", "orderdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  order-db-data:

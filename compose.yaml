@@ -1,0 +1,308 @@
+# The whole online store in one file (chapter 13).
+#
+#   cp .env.example .env        # then set your own passwords in .env
+#   docker compose up -d --build --wait
+#
+# The services reach each other on the store network by service name. Only the
+# API gateway (chapter 15) publishes a port for the store: http://localhost:8080.
+# Keycloak (chapter 16) publishes a second one, http://localhost:8081, because
+# browsers sign in there directly. RabbitMQ (chapter 17) publishes only its
+# management UI, http://localhost:15672.
+name: store
+
+services:
+  product-api:
+    build: ./product-api
+    image: sample/product-api
+    environment:
+      ConnectionStrings__ProductDb: "Server=product-db;Database=ProductDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?copy .env.example to .env and set it};TrustServerCertificate=True"
+      # Changing products needs an access token from Keycloak with the admin role (chapter 16).
+      # Keys and metadata come from Keycloak inside the network; the issuer is the
+      # address the browser uses, which is what Keycloak writes into every token.
+      Auth__Authority: http://keycloak:8080/realms/store
+      Auth__ValidIssuer: http://localhost:8081/realms/store
+      Auth__Audience: product-api
+      Auth__RequireHttpsMetadata: "false"
+    depends_on:
+      product-db:
+        condition: service_healthy
+    healthcheck:
+      # The .NET runtime image has no curl or wget, so bash sends the request itself
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+    networks: [store]
+
+  order-api:
+    build: ./order-api
+    image: sample/order-api
+    environment:
+      DATABASE_URL: "postgres://orders:${POSTGRES_PASSWORD:?copy .env.example to .env and set it}@order-db:5432/orderdb"
+      # The Order API prices every order with the Product API (chapter 14)
+      PRODUCT_API_URL: http://product-api:8080
+      # Every order route needs an access token from Keycloak (chapter 16)
+      AUTH_ISSUER: http://localhost:8081/realms/store
+      AUTH_JWKS_URL: http://keycloak:8080/realms/store/protocol/openid-connect/certs
+      AUTH_AUDIENCE: order-api
+      # The Order API publishes OrderPlaced events from its outbox (chapter 17).
+      # No depends_on for RabbitMQ: orders work without it, and the events wait.
+      RABBITMQ_URL: "amqp://store:${RABBITMQ_PASSWORD:?copy .env.example to .env and set it}@rabbitmq:5672"
+    depends_on:
+      order-db:
+        condition: service_healthy
+      product-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+    networks: [store]
+
+  admin:
+    build: ./admin
+    image: sample/admin
+    environment:
+      # The admin site reads and adds products through the Product API (chapter 14)
+      PRODUCT_API_URL: http://product-api:8080
+      # The gateway sends /admin/... to the site, which then builds every link under /admin (chapter 15)
+      PATHBASE: /admin
+      # Staff sign in with Keycloak; only the admin role gets in (chapter 16).
+      # The browser is sent to localhost:8081; the site itself talks to keycloak:8080.
+      Oidc__Authority: http://localhost:8081/realms/store
+      Oidc__MetadataAddress: http://keycloak:8080/realms/store/.well-known/openid-configuration
+      Oidc__RequireHttpsMetadata: "false"
+      Oidc__ClientId: admin
+      Oidc__ClientSecret: ${ADMIN_CLIENT_SECRET:?copy .env.example to .env and set it}
+    healthcheck:
+      # Same bash check as product-api; the admin site has only /health/live so far
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /health/live HTTP/1.0\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+    networks: [store]
+
+  storefront:
+    build: ./storefront
+    image: sample/storefront
+    healthcheck:
+      # The alpine-based nginx image has BusyBox wget
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+    restart: unless-stopped
+    networks: [store]
+
+  gateway:
+    build: ./gateway
+    image: sample/gateway
+    ports:
+      # The store's entry point. 127.0.0.1 keeps it on your machine: the demo
+      # users in Keycloak have well-known passwords (chapter 16).
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      storefront:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
+      product-api:
+        condition: service_healthy
+      order-api:
+        condition: service_healthy
+    healthcheck:
+      # /healthz answers from the gateway itself, without asking the services
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+    restart: unless-stopped
+    networks: [store]
+
+  # Sends the order confirmation for every OrderPlaced event (chapter 17)
+  notification-worker:
+    build: ./notification-worker
+    image: sample/notification-worker
+    environment:
+      RABBITMQ_URL: "amqp://store:${RABBITMQ_PASSWORD:?copy .env.example to .env and set it}@rabbitmq:5672"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      # Ready means connected to RabbitMQ and consuming its queue
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+    networks: [store]
+
+  # The message broker (chapter 17)
+  rabbitmq:
+    image: rabbitmq:4-management
+    # RabbitMQ keeps its data in a folder named after the node, rabbit@<hostname>.
+    # A fixed hostname keeps the queues and messages when the container is recreated.
+    hostname: rabbitmq
+    environment:
+      # Created on the first start, with an empty volume. The services connect
+      # with this user, and you sign in to the management UI with it.
+      RABBITMQ_DEFAULT_USER: store
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?copy .env.example to .env and set it}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    ports:
+      # The management UI only. AMQP (5672) stays on the store network.
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      # The check runs as root, and rabbitmq-diagnostics creates the Erlang cookie
+      # file if it doesn't exist yet. Created by root before RabbitMQ (which runs
+      # as the user rabbitmq) creates it, the file can't be read by RabbitMQ, and
+      # its first start fails. So ping only once RabbitMQ has made the file.
+      test: ["CMD-SHELL", "test -f /var/lib/rabbitmq/.erlang.cookie && rabbitmq-diagnostics -q ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    restart: unless-stopped
+    networks: [store]
+
+  product-db:
+    build: ./sqlserver
+    image: sample/sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?copy .env.example to .env and set it}
+    volumes:
+      - product-db-data:/var/opt/mssql
+    healthcheck:
+      # Healthy once the entrypoint has run the scripts and SQL Server answers a query
+      test: ["CMD-SHELL", "test -f /tmp/ready && SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q 'SELECT 1' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+    networks: [store]
+
+  order-db:
+    build: ./postgresql
+    image: sample/postgresql
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env and set it}
+    volumes:
+      - order-db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1: during first-start initialization the server only listens
+      # on a local socket, so a TCP check passes only once the scripts have run.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "orders", "-d", "orderdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [store]
+
+  # Sign-in and tokens for the store (chapter 16). Same image as chapter 10.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    # start-dev: HTTP and development defaults, for your machine only.
+    # --import-realm: create the store realm from the mounted file on the first start
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?copy .env.example to .env and set it}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?copy .env.example to .env and set it}
+      # Browsers reach Keycloak at localhost:8081, so that is the issuer in every
+      # token and the address in every sign-in redirect...
+      KC_HOSTNAME: http://localhost:8081
+      # ...while containers on the store network may call it at keycloak:8080
+      # (keys, token endpoint), and the issuer stays the same.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # /health/ready on the management port 9000, for the healthcheck below
+      KC_HEALTH_ENABLED: "true"
+      # The realm file reads the admin site's client secret from here
+      ADMIN_CLIENT_SECRET: ${ADMIN_CLIENT_SECRET:?copy .env.example to .env and set it}
+    volumes:
+      - ./keycloak/store-realm.json:/opt/keycloak/data/import/store-realm.json:ro
+    ports:
+      # Published because the browser signs in here; 127.0.0.1 keeps it on your machine
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    healthcheck:
+      # The image has no curl, so bash sends the request to the management port itself
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+      start_interval: 3s
+    restart: unless-stopped
+    networks: [store]
+
+  keycloak-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?copy .env.example to .env and set it}
+    volumes:
+      - keycloak-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "keycloak", "-d", "keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [store]
+
+networks:
+  store:
+    name: store
+
+volumes:
+  product-db-data:
+  order-db-data:
+  keycloak-db-data:
+  rabbitmq-data:

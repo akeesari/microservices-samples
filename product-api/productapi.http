@@ -1,0 +1,51 @@
+@productapi_HostAddress = http://localhost:5193
+# The whole store (chapter 15) serves the Product API through its gateway:
+# @productapi_HostAddress = http://localhost:8080/api
+
+### List all products
+GET {{productapi_HostAddress}}/products
+Accept: application/json
+
+### Get one product
+GET {{productapi_HostAddress}}/products/1
+Accept: application/json
+
+### Add a product
+POST {{productapi_HostAddress}}/products
+Content-Type: application/json
+
+{
+  "sku": "PEN-001",
+  "name": "Ballpoint pen",
+  "description": "Blue ink, refillable.",
+  "price": 2.50
+}
+
+### Change a product
+PUT {{productapi_HostAddress}}/products/6
+Content-Type: application/json
+
+{
+  "sku": "PEN-001",
+  "name": "Ballpoint pen",
+  "description": "Black ink, refillable.",
+  "price": 2.75
+}
+
+### Delete a product
+DELETE {{productapi_HostAddress}}/products/6
+
+### Invalid input returns 400
+POST {{productapi_HostAddress}}/products
+Content-Type: application/json
+
+{
+  "sku": "",
+  "price": 0
+}
+
+### Health
+GET {{productapi_HostAddress}}/health/live
+
+###
+GET {{productapi_HostAddress}}/health/ready

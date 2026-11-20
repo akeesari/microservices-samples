@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Sign-in check</title>
+  </head>
+  <body>
+    <!-- keycloak-js loads this page in a hidden iframe to check the Keycloak session (Chapter-16) -->
+    <script>
+      parent.postMessage(location.href, location.origin)
+    </script>
+  </body>
+</html>

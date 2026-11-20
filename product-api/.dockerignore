@@ -1,0 +1,4 @@
+bin/
+obj/
+.env
+docker-compose.yml

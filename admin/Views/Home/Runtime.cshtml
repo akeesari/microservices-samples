@@ -1,0 +1,89 @@
+@using System.Runtime.InteropServices
+@{
+    ViewData["Title"] = "Runtime";
+    var hostName = System.Net.Dns.GetHostName();
+    var ipList = await System.Net.Dns.GetHostAddressesAsync(hostName);
+    GCMemoryInfo gcInfo = GC.GetGCMemoryInfo();
+
+    // Container memory comes from the Linux control group (cgroup).
+    // cgroup v2 is used by Docker Desktop and current Linux hosts; v1 by older ones.
+    string? memoryUsage = ReadCgroup("/sys/fs/cgroup/memory.current")
+        ?? ReadCgroup("/sys/fs/cgroup/memory/memory.usage_in_bytes");
+    string? memoryLimit = ReadCgroup("/sys/fs/cgroup/memory.max")
+        ?? ReadCgroup("/sys/fs/cgroup/memory/memory.limit_in_bytes");
+}
+
+<h1>Runtime</h1>
+
+<table class="table table-striped table-hover">
+    <tr>
+        <td>.NET version</td>
+        <td>@RuntimeInformation.FrameworkDescription</td>
+    </tr>
+    <tr>
+        <td>Operating system</td>
+        <td>@RuntimeInformation.OSDescription</td>
+    </tr>
+    <tr>
+        <td>Processor architecture</td>
+        <td>@RuntimeInformation.OSArchitecture</td>
+    </tr>
+    <tr>
+        <td>CPU cores</td>
+        <td>@Environment.ProcessorCount</td>
+    </tr>
+    <tr>
+        <td>Containerized</td>
+        <td>@(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") is null ? "false" : "true")</td>
+    </tr>
+    <tr>
+        <td>Memory, total available GC memory</td>
+        <td>@GetInBestUnit(gcInfo.TotalAvailableMemoryBytes)</td>
+    </tr>
+    @if (memoryUsage is not null)
+    {
+        <tr>
+            <td>cgroup memory usage</td>
+            <td>@memoryUsage</td>
+        </tr>
+        <tr>
+            <td>cgroup memory limit</td>
+            <td>@memoryLimit</td>
+        </tr>
+    }
+    <tr>
+        <td>Host name</td>
+        <td>@hostName</td>
+    </tr>
+    <tr>
+        <td class="align-top">Server IP address</td>
+        <td>
+            @foreach (var ip in ipList)
+            {
+                @ip
+                <br />
+            }
+        </td>
+    </tr>
+</table>
+
+@functions {
+    const long Mebi = 1024 * 1024;
+    const long Gibi = Mebi * 1024;
+
+    // Reads a cgroup memory file; returns null when the file doesn't exist.
+    static string? ReadCgroup(string path)
+    {
+        if (!System.IO.File.Exists(path)) return null;
+        var value = System.IO.File.ReadAllText(path).Trim();
+        if (value == "max") return "no limit";
+        return long.TryParse(value, out var bytes) ? GetInBestUnit(bytes) : value;
+    }
+
+    static string GetInBestUnit(long size)
+    {
+        if (size < Mebi) return $"{size} bytes";
+        if (size < Gibi) return $"{decimal.Divide(size, Mebi):F} MiB";
+        return $"{decimal.Divide(size, Gibi):F} GiB";
+    }
+}

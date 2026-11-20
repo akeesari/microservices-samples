@@ -1,0 +1,14 @@
+{
+  "name": "notification-worker",
+  "version": "1.0.0",
+  "description": "Sends order confirmations for OrderPlaced events from RabbitMQ",
+  "private": true,
+  "type": "module",
+  "main": "src/worker.js",
+  "scripts": {
+    "start": "node src/worker.js"
+  },
+  "dependencies": {
+    "amqplib": "^2.3.3"
+  }
+}

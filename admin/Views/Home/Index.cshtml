@@ -1,0 +1,47 @@
+﻿@model ProductListPage
+@{
+    ViewData["Title"] = "Products";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h1>Store admin</h1>
+    <a class="btn btn-primary" asp-action="Create">New product</a>
+</div>
+
+@if (TempData["Message"] is string message)
+{
+    <div class="alert alert-success" role="status">@message</div>
+}
+
+@if (Model.ApiUnavailable)
+{
+    <partial name="_ApiUnavailable" />
+}
+else
+{
+    <p class="text-muted">@Model.Products.Count products in the catalog.</p>
+
+    <table class="table table-striped table-hover">
+        <thead>
+            <tr>
+                <th>Id</th>
+                <th>SKU</th>
+                <th>Name</th>
+                <th>Description</th>
+                <th class="text-end">Price</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var product in Model.Products)
+            {
+                <tr>
+                    <td>@product.Id</td>
+                    <td><code>@product.Sku</code></td>
+                    <td>@product.Name</td>
+                    <td>@product.Description</td>
+                    <td class="text-end">@product.Price.ToString("0.00")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

@@ -1,0 +1,15 @@
+@{
+    ViewData["Title"] = "Access denied";
+}
+
+<h1>Access denied</h1>
+
+<div class="alert alert-warning" role="alert">
+    You are signed in as <strong>@User.Identity?.Name</strong>, but the admin site is for staff
+    with the <code>admin</code> role.
+</div>
+
+<form asp-action="Logout" method="post">
+    <button type="submit" class="btn btn-primary">Sign out</button>
+    <span class="text-muted ms-2">and sign in again as a staff member.</span>
+</form>

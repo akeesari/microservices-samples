@@ -1,0 +1,25 @@
+# PostgreSQL for the Order API, on its own (chapter 9).
+# Optional: copy .env.example to .env and set your own POSTGRES_PASSWORD.
+# Port 5432 is published only for this lab, so psql and pgAdmin on your machine
+# can connect. The compose file for the whole system does not publish it.
+services:
+  order-db:
+    build: .
+    image: sample/postgresql
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replaceme}
+    ports:
+      - "5432:5432"
+    volumes:
+      - order-db-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1: during first-start initialization the server only listens
+      # on a local socket, so a TCP check passes only once the scripts have run.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "orders", "-d", "orderdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  order-db-data:
