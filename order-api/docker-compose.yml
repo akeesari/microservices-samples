@@ -9,7 +9,7 @@ services:
     build: .
     image: sample/order-api
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"   # only this machine can reach the API
     environment:
       DATABASE_URL: postgres://orders:${POSTGRES_PASSWORD:-replaceme}@order-db:5432/orderdb
       PRODUCT_API_URL: http://product-api:8080

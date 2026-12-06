@@ -7,7 +7,7 @@ services:
     build: .
     image: sample/product-api
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # only this machine can reach the API
     environment:
       ConnectionStrings__ProductDb: "Server=product-db;Database=ProductDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:-Replaceme-1a};TrustServerCertificate=True"
     depends_on:

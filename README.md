@@ -5,10 +5,10 @@ Runnable reference code for the book [Building Microservices with Containers](ht
 | Folder | Chapter | Stack | Build and run | Check |
 |--------|---------|-------|---------------|-------|
 | [docker-basics](docker-basics) | 3 | nginx | `docker build -t my-nginx . && docker run --rm -p 8080:80 my-nginx` | <http://localhost:8080> |
-| [product-api](product-api) | 4, 12, 16 | .NET 10 Web API, EF Core | `docker build -t sample/product-api . && docker run --rm -p 8080:8080 sample/product-api` (in memory); with SQL Server: `docker compose up -d --build` | <http://localhost:8080/products> |
+| [product-api](product-api) | 4, 12, 16 | .NET 10 Web API, EF Core | `docker build -t sample/product-api . && docker run --rm -p 127.0.0.1:8080:8080 sample/product-api` (in memory); with SQL Server: `docker compose up -d --build` | <http://localhost:8080/products> |
 | [order-api](order-api) | 5, 12, 14, 16, 17 | Node 24, Express 5, `pg`, `amqplib` | `docker compose up -d --build` (with PostgreSQL and an in-memory Product API); alone, see [below](#order-api-on-its-own) | `curl -X POST localhost:3000/orders -H "Content-Type: application/json" -d '{"items":[{"productId":1,"quantity":2}]}'` |
-| [admin](admin) | 6, 14, 15, 16 | .NET 10 MVC | `docker build -t sample/admin . && docker run --rm -p 8080:8080 sample/admin` (shows a "Product API is not available" banner on its own) | <http://localhost:8080> |
-| [storefront](storefront) | 7, 14, 15, 16 | React 19, Vite, nginx-unprivileged | `docker build -t sample/storefront . && docker run --rm -p 8080:8080 sample/storefront` (can't load products on its own) | <http://localhost:8080> |
+| [admin](admin) | 6, 14, 15, 16 | .NET 10 MVC | `docker build -t sample/admin . && docker run --rm -p 127.0.0.1:8080:8080 sample/admin` (shows a "Product API is not available" banner on its own) | <http://localhost:8080> |
+| [storefront](storefront) | 7, 14, 15, 16 | React 19, Vite, nginx-unprivileged | `docker build -t sample/storefront . && docker run --rm -p 127.0.0.1:8080:8080 sample/storefront` (can't load products on its own) | <http://localhost:8080> |
 | [notification-worker](notification-worker) | 17 | Node 24, `amqplib` | Only with the whole store: see [Events](#events) | `docker compose logs notification-worker` |
 | [gateway](gateway) | 15 | nginx-unprivileged | Only with the whole store: see [Run the whole system](#run-the-whole-system) | <http://localhost:8080> |
 | [sqlserver](sqlserver) | 8 | SQL Server 2022, Product DB | see below | `sqlcmd -S localhost,1433 -U sa -C` |
@@ -95,7 +95,7 @@ The Order API needs the Product API to price orders (chapter 14). To run the two
 ```bash
 docker network create order-lab
 docker run -d --name product-api --network order-lab sample/product-api
-docker run -d --name order-api --network order-lab -p 3000:3000 -e PRODUCT_API_URL=http://product-api:8080 sample/order-api
+docker run -d --name order-api --network order-lab -p 127.0.0.1:3000:3000 -e PRODUCT_API_URL=http://product-api:8080 sample/order-api
 # when done
 docker rm -f order-api product-api && docker network rm order-lab
 ```
@@ -120,7 +120,7 @@ Schemas and seed data are numbered SQL scripts (`001-schema.sql`, `002-seed.sql`
 ```bash
 cd sqlserver
 docker build -t sample/sqlserver .
-docker run -d --name sqlserver -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<your-password>' -v sqlserver-data:/var/opt/mssql sample/sqlserver
+docker run -d --name sqlserver -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<your-password>' -v sqlserver-data:/var/opt/mssql sample/sqlserver
 ```
 
 The container takes about 30 seconds to start the first time; `docker logs sqlserver` shows `entrypoint: database is ready` when the scripts have run. SQL Server needs about 2 GB of memory.
@@ -131,10 +131,10 @@ The compose file is the quickest route. To try the chapter's Dockerfile instead,
 
 ```bash
 cd keycloak
-docker build -t sample/keycloak-app .
+docker build -t sample/keycloak .
 docker network create keycloak-net
 docker run -d --rm --name keycloak-db --network keycloak-net -e POSTGRES_DB=keycloak -e POSTGRES_USER=keycloak -e POSTGRES_PASSWORD=replaceme postgres:17
-docker run --rm -p 8080:8080 --network keycloak-net -e KC_DB_URL=jdbc:postgresql://keycloak-db:5432/keycloak -e KC_DB_USERNAME=keycloak -e KC_DB_PASSWORD=replaceme -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=replaceme sample/keycloak-app
+docker run --rm -p 8080:8080 --network keycloak-net -e KC_DB_URL=jdbc:postgresql://keycloak-db:5432/keycloak -e KC_DB_USERNAME=keycloak -e KC_DB_PASSWORD=replaceme -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=replaceme sample/keycloak
 ```
 
 ## Overriding passwords for compose samples
